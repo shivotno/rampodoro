@@ -5,10 +5,57 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <link rel="stylesheet" href="style.css">
         <title>Rampodoro</title>
-        <link rel="icon" href="assets/favicon.svg" type="image/png">    
+        <link rel="icon" href="assets/favicon.svg" type="image/png">
     </head>
     <body>
-        <main>            
+        <button id="settings-btn" aria-label="Einstellungen" aria-expanded="false" aria-controls="settings-panel">⚙</button>
+        <div id="settings-panel" hidden>
+            <h2>Einstellungen</h2>
+            <section>
+                <h3>Ablauf</h3>
+                <label class="setting">
+                    <input type="checkbox" id="auto-start-toggle">
+                    <span>Nächsten Fokus-Block automatisch starten</span>
+                </label>
+                <p class="hint">Die Pause wird nie automatisch gestartet.</p>
+            </section>
+            <section>
+                <h3>Dauern (Minuten)</h3>
+                <div class="durations">
+                    <label>Block 1 <input type="number" class="duration-input" data-index="0" min="1" max="180" step="1"></label>
+                    <label>Block 2 <input type="number" class="duration-input" data-index="1" min="1" max="180" step="1"></label>
+                    <label>Block 3 <input type="number" class="duration-input" data-index="2" min="1" max="180" step="1"></label>
+                    <label>Block 4 <input type="number" class="duration-input" data-index="3" min="1" max="180" step="1"></label>
+                    <label>Pause <input type="number" class="duration-input" data-index="4" min="1" max="180" step="1"></label>
+                </div>
+                <button id="reset-durations-btn" class="panel-btn">Standard</button>
+            </section>
+            <section>
+                <h3>Sound</h3>
+                <label class="setting">
+                    <input type="checkbox" id="click-sound-toggle">
+                    <span>Klick-Sound</span>
+                </label>
+                <label class="setting">
+                    <input type="checkbox" id="bell-sound-toggle">
+                    <span>Glocke bei Phasenende</span>
+                </label>
+                <label class="volume">
+                    <span>Lautstärke</span>
+                    <input type="range" id="volume-slider" min="0" max="100" step="5">
+                </label>
+            </section>
+            <section class="shortcuts-section">
+                <h3>Tastenkürzel</h3>
+                <dl class="shortcuts">
+                    <dt><kbd>Leertaste</kbd></dt><dd>Start / Pause</dd>
+                    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Vorherige / nächste Phase</dd>
+                    <dt><kbd>S</kbd></dt><dd>Einstellungen</dd>
+                    <dt><kbd>Esc</kbd></dt><dd>Schließen</dd>
+                </dl>
+            </section>
+        </div>
+        <main>
             <p id="phase-label"></p>
             <h1 id="time-display"></h1>
             <div class="controls">
@@ -16,9 +63,10 @@
                 <button id="start-btn"></button>
                 <button id="next-btn">⏭</button>
             </div>
+            <div id="phase-dots" class="phase-dots"></div>
             <div class="stats">
                 <p id="zyklen">Zyklen: 0</p>
-                <p id="phasen">Abgeschlossenen Phasen: 0</p>
+                <p id="phasen">Abgeschlossene Phasen: 0</p>
                 <button id="reset-btn">Reset</button>
             </div>
         </main>

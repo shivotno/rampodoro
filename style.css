@@ -7,6 +7,7 @@ body {
 
 main {
     min-height: 100vh;
+    min-height: 100dvh;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -16,8 +17,8 @@ main {
 
 #time-display {
     margin: 0;
-    font-size: 7.5rem;
-    font-weight: 700;               
+    font-size: clamp(4rem, 24vw, 7.5rem);
+    font-weight: 700;             
     line-height: 1;
     font-variant-numeric: tabular-nums;
 }
@@ -45,6 +46,13 @@ button {
     cursor: pointer;
     box-shadow: 0 6px 0 rgba(0, 0, 0, 0.15);
     transition: transform 0.1s, box-shadow 0.1s;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Kein Doppeltipp-Zoom auf dem Handy */
+button,
+input {
+    touch-action: manipulation;
 }
 
 #start-btn {
@@ -98,4 +106,207 @@ body.break {
 
 body.break #start-btn {
     color: #3d7e9a;
+}
+#settings-btn {
+    position: fixed;
+    top: 1rem;
+    right: 1rem;
+    font-size: 1.4rem;
+    line-height: 1;
+    padding: 0.55rem 0.7rem;
+}
+
+#settings-panel {
+    position: fixed;
+    top: 4.5rem;
+    right: 1rem;
+    width: 18rem;
+    max-height: calc(100vh - 6rem);
+    overflow-y: auto;
+    padding: 1rem 1.25rem;
+    border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.95);
+    color: #333;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+    z-index: 10;
+}
+
+#settings-panel h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+}
+
+.setting {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    font-size: 0.95rem;
+    cursor: pointer;
+}
+
+.setting + .setting {
+    margin-top: 0.5rem;
+}
+
+.setting input {
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0.1rem 0 0;
+    cursor: pointer;
+}
+
+#settings-panel input {
+    accent-color: #c2483f;
+}
+
+body.break #settings-panel input {
+    accent-color: #3d7e9a;
+}
+
+.hint {
+    margin: 0.5rem 0 0;
+    font-size: 0.8rem;
+    opacity: 0.7;
+}
+
+#settings-panel section {
+    padding-top: 0.9rem;
+    margin-top: 0.9rem;
+    border-top: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+#settings-panel h3 {
+    margin: 0 0 0.6rem;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    opacity: 0.6;
+}
+
+.durations {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.durations label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.95rem;
+}
+
+.duration-input {
+    width: 4rem;
+    padding: 0.2rem 0.4rem;
+    border: 1px solid rgba(0, 0, 0, 0.2);
+    border-radius: 4px;
+    font: inherit;
+    font-size: 16px; /* iOS zoomt bei kleineren Eingabefeldern beim Antippen */
+    text-align: right;
+}
+
+#settings-panel .panel-btn {
+    margin-top: 0.6rem;
+    font-family: inherit;
+    font-size: 0.85rem;
+    padding: 0.35rem 0.8rem;
+    color: #333;
+    background-color: rgba(0, 0, 0, 0.08);
+    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.15);
+}
+
+#settings-panel .panel-btn:active {
+    transform: translateY(3px);
+    box-shadow: none;
+}
+
+.volume {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-top: 0.75rem;
+    font-size: 0.95rem;
+}
+
+.volume input {
+    width: 100%;
+    cursor: pointer;
+}
+
+.shortcuts {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.4rem 0.75rem;
+    margin: 0;
+    font-size: 0.85rem;
+    align-items: center;
+}
+
+.shortcuts dd {
+    margin: 0;
+}
+
+kbd {
+    display: inline-block;
+    padding: 0.05rem 0.4rem;
+    border: 1px solid rgba(0, 0, 0, 0.2);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 0.8rem;
+    background-color: rgba(0, 0, 0, 0.04);
+}
+
+.phase-dots {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background-color: rgba(255, 255, 255, 0.3);
+    transition: background-color 0.2s, box-shadow 0.2s;
+}
+
+.dot-break {
+    width: 22px;
+    border-radius: 5px;
+}
+
+.dot.done,
+.dot.current {
+    background-color: rgba(255, 255, 255, 0.85);
+}
+
+.dot.current {
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.35);
+}
+
+/* Touch-Geräte haben keine Tastatur-Kürzel */
+@media (hover: none) and (pointer: coarse) {
+    .shortcuts-section {
+        display: none;
+    }
+}
+
+@media (max-width: 400px) {
+    .controls {
+        gap: 0.6rem;
+    }
+
+    #start-btn {
+        min-width: 9rem;
+    }
+
+    #settings-panel {
+        left: 1rem;
+        right: 1rem;
+        width: auto;
+    }
 }
