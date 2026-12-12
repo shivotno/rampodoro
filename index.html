@@ -65,10 +65,27 @@
             </div>
             <div id="phase-dots" class="phase-dots"></div>
             <div class="stats">
-                <p id="zyklen">Zyklen: 0</p>
-                <p id="phasen">Abgeschlossene Phasen: 0</p>
-                <button id="reset-btn">Reset</button>
+                <div class="stat">
+                    <span class="stat-value" id="focus-today">0 min</span>
+                    <span class="stat-label">Fokuszeit heute</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-value" id="blocks-today">0</span>
+                    <span class="stat-label">Blöcke heute</span>
+                </div>
             </div>
+            <section class="tasks">
+                <div class="tasks-header">
+                    <h2>Aufgaben für heute</h2>
+                    <span id="task-count"></span>
+                </div>
+                <form id="task-form">
+                    <input type="text" id="task-input" placeholder="Neue Aufgabe …" maxlength="200" autocomplete="off" aria-label="Neue Aufgabe">
+                    <button type="submit" aria-label="Aufgabe hinzufügen">+</button>
+                </form>
+                <ul id="task-list"></ul>
+            </section>
+            <button id="reset-btn">Reset</button>
         </main>
         <script src="script.js"></script>
     </body>

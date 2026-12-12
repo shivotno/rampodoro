@@ -6,10 +6,15 @@ const phaseLabel = document.getElementById("phase-label")
 const button = document.getElementById("start-btn")
 const prevBtn = document.getElementById("prev-btn")
 const nextBtn = document.getElementById("next-btn")
-const cycleDisplay = document.getElementById("zyklen")
-const phaseCountDisplay = document.getElementById("phasen")
+const focusTodayDisplay = document.getElementById("focus-today")
+const blocksTodayDisplay = document.getElementById("blocks-today")
 const resetBtn = document.getElementById("reset-btn")
 const phaseDots = document.getElementById("phase-dots")
+
+const taskForm = document.getElementById("task-form")
+const taskInput = document.getElementById("task-input")
+const taskList = document.getElementById("task-list")
+const taskCount = document.getElementById("task-count")
 
 const settingsBtn = document.getElementById("settings-btn")
 const settingsPanel = document.getElementById("settings-panel")
@@ -34,10 +39,17 @@ const WORK_COUNT = timeArray.filter(phase => phase.type === "work").length
 let phaseIndex = 0
 let remainingTime = 0
 let endTime = 0
-let cycleCount = 0
-let phaseCount = 0
+// Zeitpunkt, ab dem der laufende Fokus-Block zuletzt gezählt wurde (0 = läuft nicht)
+let runStart = 0
 let intervalID = null
 let warningSent = false
+
+let stats = loadStats()
+let tasks = loadTasks()
+
+// Alte Zähler aus früheren Versionen aufräumen
+localStorage.removeItem("cycleCount")
+localStorage.removeItem("phaseCount")
 
 // ---------- Einstellungen ----------
 
@@ -178,6 +190,145 @@ document.addEventListener("keyup", (event) => {
     keyButtons[event.code]?.classList.remove("key-down")
 })
 
+// ---------- Statistik ----------
+
+function todayString(){
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+
+function startOfToday(){
+    return new Date().setHours(0, 0, 0, 0)
+}
+
+function loadStats(){
+    try {
+        const saved = JSON.parse(localStorage.getItem("stats"))
+        if (saved && typeof saved.date === "string" && Number.isFinite(saved.focusMs) && Number.isInteger(saved.blocks)) {
+            return saved
+        }
+    } catch {}
+    return {date: todayString(), focusMs: 0, blocks: 0}
+}
+
+function saveStats(){
+    localStorage.setItem("stats", JSON.stringify(stats))
+}
+
+// Um Mitternacht startet die Statistik neu, erledigte Aufgaben vom Vortag verschwinden
+function checkNewDay(){
+    const today = todayString()
+    if (stats.date === today) return
+    stats = {date: today, focusMs: 0, blocks: 0}
+    saveStats()
+    const openTasks = tasks.filter(task => !task.done)
+    if (openTasks.length !== tasks.length) {
+        tasks = openTasks
+        saveTasks()
+        renderTasks()
+    }
+}
+
+// Gelaufene Fokuszeit bis `until` gutschreiben
+function creditFocus(until){
+    if (!runStart) return
+    if (timeArray[phaseIndex].type === "work") {
+        checkNewDay()
+        stats.focusMs += Math.max(0, until - Math.max(runStart, startOfToday()))
+        saveStats()
+    }
+    runStart = 0
+}
+
+function focusToday(){
+    let ms = stats.focusMs
+    if (intervalID !== null && runStart && timeArray[phaseIndex].type === "work") {
+        ms += Math.max(0, Math.min(Date.now(), endTime) - Math.max(runStart, startOfToday()))
+    }
+    return ms
+}
+
+function formatDuration(ms){
+    const totalMin = Math.floor(ms / MINUTE)
+    const h = Math.floor(totalMin / 60)
+    const min = totalMin % 60
+    if (h === 0) return `${min} min`
+    return min === 0 ? `${h} h` : `${h} h ${min} min`
+}
+
+function updateStats(){
+    checkNewDay()
+    focusTodayDisplay.textContent = formatDuration(focusToday())
+    blocksTodayDisplay.textContent = stats.blocks
+}
+
+// Tab war im Hintergrund oder über Nacht offen
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) updateStats()
+})
+
+// ---------- Aufgaben ----------
+
+function loadTasks(){
+    try {
+        const saved = JSON.parse(localStorage.getItem("tasks"))
+        if (Array.isArray(saved)) return saved.filter(task => task && typeof task.text === "string")
+    } catch {}
+    return []
+}
+
+function saveTasks(){
+    localStorage.setItem("tasks", JSON.stringify(tasks))
+}
+
+function renderTasks(){
+    taskList.replaceChildren(...tasks.map(task => {
+        const item = document.createElement("li")
+        item.classList.toggle("done", task.done)
+
+        const label = document.createElement("label")
+        const checkbox = document.createElement("input")
+        checkbox.type = "checkbox"
+        checkbox.checked = task.done
+        checkbox.addEventListener("change", () => {
+            task.done = checkbox.checked
+            saveTasks()
+            renderTasks()
+        })
+        const text = document.createElement("span")
+        text.textContent = task.text
+        label.append(checkbox, text)
+
+        const deleteBtn = document.createElement("button")
+        deleteBtn.className = "task-delete"
+        deleteBtn.textContent = "×"
+        deleteBtn.setAttribute("aria-label", `„${task.text}“ löschen`)
+        deleteBtn.addEventListener("click", () => {
+            tasks = tasks.filter(t => t !== task)
+            saveTasks()
+            renderTasks()
+        })
+
+        item.append(label, deleteBtn)
+        return item
+    }))
+
+    const doneCount = tasks.filter(task => task.done).length
+    taskCount.textContent = tasks.length ? `${doneCount} / ${tasks.length}` : ""
+}
+
+taskForm.addEventListener("submit", (event) => {
+    event.preventDefault()
+    const text = taskInput.value.trim()
+    if (!text) return
+    tasks.push({text, done: false})
+    saveTasks()
+    renderTasks()
+    taskInput.value = ""
+})
+
+renderTasks()
+
 // ---------- Timer ----------
 
 resetBtn.addEventListener("click", resetState)
@@ -204,9 +355,10 @@ const dots = timeArray.map(phase => {
     return dot
 })
 
-loadState()
+// Erst alles lesen: showPhase() speichert den Zustand und würde "running" überschreiben
+const wasRunning = loadState()
 showPhase()
-resumeTimer()
+if (wasRunning) resumeTimer()
 
 function formatTime(ms){
     const sec = Math.ceil(Math.max(0, ms) / 1000)
@@ -224,13 +376,10 @@ function updateTimeDisplay(){
     document.title = `Rampodoro - ${formatTime(remainingTime)}`
 }
 
-function updateStats(){
-    cycleDisplay.textContent = `Zyklen: ${cycleCount}`
-    phaseCountDisplay.textContent = `Abgeschlossene Phasen: ${phaseCount}`
-}
-
 function startTimer(){
     endTime = Date.now() + remainingTime
+    // Nach einem Reload läuft der Block weiter, dann bleibt der alte Startzeitpunkt
+    if (!runStart) runStart = Date.now()
     button.textContent = "Pause"
     updateTimeDisplay()
     intervalID = setInterval(tick, 250)
@@ -241,6 +390,7 @@ function tick(){
     const restTime = endTime - Date.now()
     remainingTime = Math.max(0, restTime)
     updateTimeDisplay()
+    updateStats()
     if (restTime < WARNING_TIME && !warningSent && timeArray[phaseIndex].duration > WARNING_TIME) {
         notify(`Noch ${WARNING_TIME/MINUTE} Minuten übrig!`)
         warningSent = true
@@ -255,9 +405,9 @@ function completePhase({resumed = false} = {}){
     const newPhase = timeArray[phaseIndex]
 
     if (finishedPhase.type === 'work') {
-        phaseCount++
-        // Neue Phase ist die Pause
-        if (newPhase.type === 'break') cycleCount++
+        checkNewDay()
+        stats.blocks++
+        saveStats()
         updateStats()
     }
 
@@ -299,8 +449,6 @@ async function notify(body){
 }
 
 function resumeTimer(){
-    if (localStorage.getItem("running") !== "true") return
-    endTime = Number(localStorage.getItem("endTime"))
     const restTime = endTime - Date.now()
     if (restTime > 0) {
         remainingTime = restTime
@@ -309,6 +457,7 @@ function resumeTimer(){
         warningSent = restTime < WARNING_TIME
     } else {
         // Phase ist abgelaufen, während der Tab zu war
+        creditFocus(endTime)
         completePhase({resumed: true})
     }
 }
@@ -331,8 +480,10 @@ function showPhase(){
 }
 
 function stopTimer(){
+    if (intervalID !== null) creditFocus(Math.min(Date.now(), endTime))
     clearInterval(intervalID)
     intervalID = null
+    updateStats()
 }
 
 function nextPhase(){
@@ -349,35 +500,39 @@ function prevPhase(){
     showPhase()
 }
 
-const STATE_KEYS = ["cycleCount", "phaseCount", "phaseIndex", "remainingTime", "running", "endTime"]
+const STATE_KEYS = ["phaseIndex", "remainingTime", "running", "endTime", "runStart"]
 
 function saveState(){
-    localStorage.setItem("cycleCount", cycleCount)
-    localStorage.setItem("phaseCount", phaseCount)
     localStorage.setItem("phaseIndex", phaseIndex)
     localStorage.setItem("remainingTime", remainingTime)
     localStorage.setItem("running", intervalID !== null)
     localStorage.setItem("endTime", endTime)
+    localStorage.setItem("runStart", runStart)
 }
 
 function loadState(){
-    cycleCount = Number(localStorage.getItem("cycleCount"))
-    phaseCount = Number(localStorage.getItem("phaseCount"))
     phaseIndex = Number(localStorage.getItem("phaseIndex"))
     if (!(phaseIndex >= 0 && phaseIndex < timeArray.length)) phaseIndex = 0
     const savedTime = localStorage.getItem("remainingTime")
     remainingTime = savedTime === null ? timeArray[phaseIndex].duration : Number(savedTime)
+    const running = localStorage.getItem("running") === "true"
+    if (running) {
+        endTime = Number(localStorage.getItem("endTime"))
+        runStart = Number(localStorage.getItem("runStart")) || 0
+    }
     updateStats()
+    return running
 }
 
+// Setzt Fortschritt und heutige Statistik zurück, die Aufgaben bleiben
 function resetState(){
-    if (!confirm("Zähler und Fortschritt wirklich zurücksetzen?")) return
+    if (!confirm("Fortschritt und heutige Statistik wirklich zurücksetzen?")) return
 
     stopTimer()
     STATE_KEYS.forEach(key => localStorage.removeItem(key))
 
-    cycleCount = 0
-    phaseCount = 0
+    stats = {date: todayString(), focusMs: 0, blocks: 0}
+    saveStats()
     phaseIndex = 0
     remainingTime = timeArray[phaseIndex].duration
 
