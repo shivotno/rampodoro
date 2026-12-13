@@ -8,8 +8,36 @@
         <link rel="icon" href="assets/favicon.svg" type="image/png">
     </head>
     <body>
-        <button id="settings-btn" aria-label="Einstellungen" aria-expanded="false" aria-controls="settings-panel">⚙</button>
-        <div id="settings-panel" hidden>
+        <div class="top-buttons">
+            <button id="stats-btn" aria-label="Statistik" aria-expanded="false" aria-controls="stats-panel">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-10" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" fill="none"/></svg>
+            </button>
+            <button id="settings-btn" aria-label="Einstellungen" aria-expanded="false" aria-controls="settings-panel">⚙</button>
+        </div>
+        <div id="stats-panel" class="panel" hidden>
+            <h2>Statistik</h2>
+            <div class="range-tabs" role="group" aria-label="Zeitraum">
+                <button class="range-btn" data-range="week">7 Tage</button>
+                <button class="range-btn" data-range="month">30 Tage</button>
+                <button class="range-btn" data-range="year">12 Monate</button>
+            </div>
+            <div class="range-summary">
+                <div><span class="summary-value" id="range-focus"></span><span class="summary-label">Fokuszeit</span></div>
+                <div><span class="summary-value" id="range-average"></span><span class="summary-label">Ø pro Tag</span></div>
+                <div><span class="summary-value" id="range-blocks"></span><span class="summary-label">Blöcke</span></div>
+            </div>
+            <div id="history-chart" class="chart" role="group"></div>
+            <section>
+                <h3>Insgesamt</h3>
+                <dl class="totals">
+                    <dt>Serie</dt><dd id="streak"></dd>
+                    <dt>Bester Tag</dt><dd id="best-day"></dd>
+                    <dt>Fokuszeit</dt><dd id="total-focus"></dd>
+                    <dt>Blöcke</dt><dd id="total-blocks"></dd>
+                </dl>
+            </section>
+        </div>
+        <div id="settings-panel" class="panel" hidden>
             <h2>Einstellungen</h2>
             <section>
                 <h3>Ablauf</h3>
@@ -51,6 +79,7 @@
                     <dt><kbd>Leertaste</kbd></dt><dd>Start / Pause</dd>
                     <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Vorherige / nächste Phase</dd>
                     <dt><kbd>S</kbd></dt><dd>Einstellungen</dd>
+                    <dt><kbd>T</kbd></dt><dd>Statistik</dd>
                     <dt><kbd>Esc</kbd></dt><dd>Schließen</dd>
                 </dl>
             </section>

@@ -25,10 +25,23 @@ const volumeSlider = document.getElementById("volume-slider")
 const durationInputs = document.querySelectorAll(".duration-input")
 const resetDurationsBtn = document.getElementById("reset-durations-btn")
 
+const statsBtn = document.getElementById("stats-btn")
+const statsPanel = document.getElementById("stats-panel")
+const rangeButtons = document.querySelectorAll(".range-btn")
+const historyChart = document.getElementById("history-chart")
+const rangeFocusDisplay = document.getElementById("range-focus")
+const rangeAverageDisplay = document.getElementById("range-average")
+const rangeBlocksDisplay = document.getElementById("range-blocks")
+const streakDisplay = document.getElementById("streak")
+const bestDayDisplay = document.getElementById("best-day")
+const totalFocusDisplay = document.getElementById("total-focus")
+const totalBlocksDisplay = document.getElementById("total-blocks")
+
 const MINUTE = 60*1000
 const WARNING_TIME = 5*MINUTE
 const DEFAULT_MINUTES = [5, 10, 15, 20, 10]
 const PHASE_TYPES = ["work", "work", "work", "work", "break"]
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {})
 
@@ -45,7 +58,10 @@ let intervalID = null
 let warningSent = false
 
 let stats = loadStats()
+// Fokuszeit und Blöcke pro Tag, z.B. {"2026-12-13": {focusMs, blocks}}
+let dailyLog = loadDailyLog()
 let tasks = loadTasks()
+saveStats()
 
 // Alte Zähler aus früheren Versionen aufräumen
 localStorage.removeItem("cycleCount")
@@ -147,19 +163,40 @@ function playSound(audio){
     audio.play().catch(() => {})
 }
 
-function setSettingsOpen(open){
-    settingsPanel.hidden = !open
-    settingsBtn.setAttribute("aria-expanded", open)
-    // Fokus aus dem Panel nehmen, sonst greifen die Tastenkürzel nicht
-    if (!open && settingsPanel.contains(document.activeElement)) document.activeElement.blur()
+// ---------- Panels ----------
+
+const panels = [
+    {panel: settingsPanel, toggle: settingsBtn},
+    {panel: statsPanel, toggle: statsBtn},
+]
+
+function setPanelOpen(panel, open){
+    for (const entry of panels) {
+        const isOpen = entry.panel === panel ? open : false
+        entry.panel.hidden = !isOpen
+        entry.toggle.setAttribute("aria-expanded", isOpen)
+        // Fokus aus dem Panel nehmen, sonst greifen die Tastenkürzel nicht
+        if (!isOpen && entry.panel.contains(document.activeElement)) document.activeElement.blur()
+    }
+    if (panel === statsPanel && open) renderHistory()
 }
 
-settingsBtn.addEventListener("click", () => setSettingsOpen(settingsPanel.hidden))
+function togglePanel(panel){
+    setPanelOpen(panel, panel.hidden)
+}
+
+function closePanels(){
+    panels.forEach(({panel}) => setPanelOpen(panel, false))
+}
+
+panels.forEach(({panel, toggle}) => toggle.addEventListener("click", () => togglePanel(panel)))
 
 // Panel schließen bei Klick außerhalb
 document.addEventListener("click", (event) => {
-    if (!settingsPanel.hidden && !settingsPanel.contains(event.target) && event.target !== settingsBtn) {
-        setSettingsOpen(false)
+    for (const {panel, toggle} of panels) {
+        if (!panel.hidden && !panel.contains(event.target) && !toggle.contains(event.target)) {
+            setPanelOpen(panel, false)
+        }
     }
 })
 
@@ -169,7 +206,7 @@ const keyButtons = {Space: button, ArrowLeft: prevBtn, ArrowRight: nextBtn}
 
 document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
-        setSettingsOpen(false)
+        closePanels()
         return
     }
     if (event.target.tagName === "INPUT" || event.ctrlKey || event.altKey || event.metaKey) return
@@ -182,7 +219,9 @@ document.addEventListener("keydown", (event) => {
             target.click()
         }
     } else if (event.code === "KeyS" && !event.repeat) {
-        setSettingsOpen(settingsPanel.hidden)
+        togglePanel(settingsPanel)
+    } else if (event.code === "KeyT" && !event.repeat) {
+        togglePanel(statsPanel)
     }
 })
 
@@ -192,32 +231,61 @@ document.addEventListener("keyup", (event) => {
 
 // ---------- Statistik ----------
 
-function todayString(){
-    const d = new Date()
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+function dateKey(date = new Date()){
+    return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+}
+
+function parseDateKey(key){
+    const [y, m, d] = key.split("-").map(Number)
+    return new Date(y, m - 1, d)
 }
 
 function startOfToday(){
     return new Date().setHours(0, 0, 0, 0)
 }
 
+function isValidDay(day){
+    return day && Number.isFinite(day.focusMs) && Number.isInteger(day.blocks)
+}
+
 function loadStats(){
     try {
         const saved = JSON.parse(localStorage.getItem("stats"))
-        if (saved && typeof saved.date === "string" && Number.isFinite(saved.focusMs) && Number.isInteger(saved.blocks)) {
-            return saved
+        if (isValidDay(saved) && DAY_KEY.test(saved.date)) return saved
+    } catch {}
+    return {date: dateKey(), focusMs: 0, blocks: 0}
+}
+
+function loadDailyLog(){
+    try {
+        const saved = JSON.parse(localStorage.getItem("dailyLog"))
+        if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+            return Object.fromEntries(Object.entries(saved).filter(([key, day]) => DAY_KEY.test(key) && isValidDay(day)))
         }
     } catch {}
-    return {date: todayString(), focusMs: 0, blocks: 0}
+    return {}
 }
 
+// Der heutige Tag steht in `stats` und wird ins Tagesprotokoll gespiegelt
 function saveStats(){
     localStorage.setItem("stats", JSON.stringify(stats))
+    dailyLog[stats.date] = {focusMs: stats.focusMs, blocks: stats.blocks}
+    localStorage.setItem("dailyLog", JSON.stringify(dailyLog))
 }
 
-// Um Mitternacht startet die Statistik neu, erledigte Aufgaben vom Vortag verschwinden
+function addToDay(key, focusMs, blocks){
+    if (key === stats.date) {
+        stats.focusMs += focusMs
+        stats.blocks += blocks
+    } else {
+        const day = dailyLog[key] || {focusMs: 0, blocks: 0}
+        dailyLog[key] = {focusMs: day.focusMs + focusMs, blocks: day.blocks + blocks}
+    }
+}
+
+// Um Mitternacht startet die Tagesstatistik neu, erledigte Aufgaben vom Vortag verschwinden
 function checkNewDay(){
-    const today = todayString()
+    const today = dateKey()
     if (stats.date === today) return
     stats = {date: today, focusMs: 0, blocks: 0}
     saveStats()
@@ -229,12 +297,19 @@ function checkNewDay(){
     }
 }
 
-// Gelaufene Fokuszeit bis `until` gutschreiben
+// Gelaufene Fokuszeit bis `until` gutschreiben, über Mitternacht auf die Tage verteilt
 function creditFocus(until){
     if (!runStart) return
     if (timeArray[phaseIndex].type === "work") {
         checkNewDay()
-        stats.focusMs += Math.max(0, until - Math.max(runStart, startOfToday()))
+        let start = runStart
+        while (start < until) {
+            const day = new Date(start)
+            const nextMidnight = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime()
+            const end = Math.min(until, nextMidnight)
+            addToDay(dateKey(day), end - start, 0)
+            start = end
+        }
         saveStats()
     }
     runStart = 0
@@ -260,6 +335,231 @@ function updateStats(){
     checkNewDay()
     focusTodayDisplay.textContent = formatDuration(focusToday())
     blocksTodayDisplay.textContent = stats.blocks
+    if (!statsPanel.hidden) renderHistory({onlyIfChanged: true})
+}
+
+// ---------- Verlauf ----------
+
+const RANGES = ["week", "month", "year"]
+let statsRange = RANGES.includes(localStorage.getItem("statsRange")) ? localStorage.getItem("statsRange") : "week"
+let lastHistoryKey = ""
+
+rangeButtons.forEach(btn => btn.addEventListener("click", () => {
+    statsRange = btn.dataset.range
+    localStorage.setItem("statsRange", statsRange)
+    renderHistory()
+}))
+
+// Tagesprotokoll inkl. des gerade laufenden Blocks
+function currentLog(){
+    return {...dailyLog, [stats.date]: {focusMs: focusToday(), blocks: stats.blocks}}
+}
+
+function isActiveDay(day){
+    return day && (day.focusMs >= MINUTE || day.blocks > 0)
+}
+
+function shortLabel(text){
+    return text.replace(".", "")
+}
+
+// Balken des gewählten Zeitraums, ältester zuerst
+function buildBuckets(log){
+    const now = new Date()
+    const buckets = []
+    if (statsRange === "year") {
+        for (let i = 11; i >= 0; i--) {
+            const month = new Date(now.getFullYear(), now.getMonth() - i, 1)
+            const prefix = dateKey(month).slice(0, 7)
+            const bucket = {
+                start: month,
+                axis: shortLabel(month.toLocaleDateString("de-DE", {month: "short"})).slice(0, 3),
+                title: month.toLocaleDateString("de-DE", {month: "long", year: "numeric"}),
+                focusMs: 0,
+                blocks: 0,
+            }
+            for (const [key, day] of Object.entries(log)) {
+                if (key.startsWith(prefix)) {
+                    bucket.focusMs += day.focusMs
+                    bucket.blocks += day.blocks
+                }
+            }
+            buckets.push(bucket)
+        }
+    } else {
+        const count = statsRange === "month" ? 30 : 7
+        for (let i = count - 1; i >= 0; i--) {
+            const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
+            const day = log[dateKey(date)] || {focusMs: 0, blocks: 0}
+            let axis
+            if (statsRange === "week") axis = shortLabel(date.toLocaleDateString("de-DE", {weekday: "short"}))
+            else axis = i % 7 === 0 ? `${date.getDate()}.${date.getMonth()+1}.` : ""
+            buckets.push({
+                start: date,
+                axis,
+                title: i === 0 ? "Heute" : date.toLocaleDateString("de-DE", {weekday: "short", day: "numeric", month: "short"}),
+                focusMs: day.focusMs,
+                blocks: day.blocks,
+            })
+        }
+    }
+    return buckets
+}
+
+// Gitterabstand, sodass höchstens 4 Linien entstehen
+function gridStep(maxMs){
+    const steps = [5, 10, 15, 30, 60, 120, 180, 300, 600, 1200, 1800, 3000, 6000, 12000]
+    for (const minutes of steps) {
+        if (maxMs / (minutes*MINUTE) <= 4) return minutes*MINUTE
+    }
+    return steps[steps.length - 1]*MINUTE
+}
+
+function blocksLabel(blocks){
+    return blocks === 1 ? "1 Block" : `${blocks} Blöcke`
+}
+
+function daysLabel(days){
+    return days === 1 ? "1 Tag" : `${days} Tage`
+}
+
+function currentStreak(log){
+    const date = new Date()
+    // Heute zählt erst, wenn schon fokussiert wurde – bis dahin läuft die Serie von gestern weiter
+    if (!isActiveDay(log[dateKey(date)])) date.setDate(date.getDate() - 1)
+    let days = 0
+    while (isActiveDay(log[dateKey(date)])) {
+        days++
+        date.setDate(date.getDate() - 1)
+    }
+    return days
+}
+
+function renderHistory({onlyIfChanged = false} = {}){
+    const log = currentLog()
+    const today = log[stats.date]
+    const key = `${statsRange}|${stats.date}|${Math.floor(today.focusMs / MINUTE)}|${today.blocks}`
+    if (onlyIfChanged && key === lastHistoryKey) return
+    lastHistoryKey = key
+
+    rangeButtons.forEach(btn => btn.setAttribute("aria-pressed", btn.dataset.range === statsRange))
+
+    const buckets = buildBuckets(log)
+    renderChart(buckets)
+
+    // Zusammenfassung für den Zeitraum
+    const rangeFocus = buckets.reduce((sum, b) => sum + b.focusMs, 0)
+    const rangeBlocks = buckets.reduce((sum, b) => sum + b.blocks, 0)
+    const activeKeys = Object.keys(log).filter(k => isActiveDay(log[k])).sort()
+    // Durchschnitt erst ab dem ersten genutzten Tag, sonst verwässern leere Tage vor der ersten Nutzung
+    const rangeStart = buckets[0].start.getTime()
+    const firstUse = activeKeys.length ? parseDateKey(activeKeys[0]).getTime() : startOfToday()
+    const countedDays = Math.round((startOfToday() - Math.max(rangeStart, firstUse)) / (24*60*MINUTE)) + 1
+    rangeFocusDisplay.textContent = formatDuration(rangeFocus)
+    rangeAverageDisplay.textContent = formatDuration(rangeFocus / Math.max(1, countedDays))
+    rangeBlocksDisplay.textContent = rangeBlocks
+
+    // Werte über die gesamte Zeit
+    const days = Object.entries(log)
+    const best = days.reduce((top, entry) => entry[1].focusMs > (top?.[1].focusMs ?? 0) ? entry : top, null)
+    streakDisplay.textContent = daysLabel(currentStreak(log))
+    bestDayDisplay.textContent = best && best[1].focusMs >= MINUTE
+        ? `${formatDuration(best[1].focusMs)} (${parseDateKey(best[0]).toLocaleDateString("de-DE", {day: "numeric", month: "short", year: "numeric"})})`
+        : "–"
+    totalFocusDisplay.textContent = formatDuration(days.reduce((sum, [, day]) => sum + day.focusMs, 0))
+    totalBlocksDisplay.textContent = days.reduce((sum, [, day]) => sum + day.blocks, 0)
+}
+
+function renderChart(buckets){
+    const maxMs = Math.max(...buckets.map(b => b.focusMs))
+    const step = gridStep(Math.max(maxMs, 5*MINUTE))
+    const top = Math.max(step, Math.ceil(maxMs / step) * step)
+
+    historyChart.setAttribute("aria-label", statsRange === "year" ? "Fokuszeit pro Monat" : "Fokuszeit pro Tag")
+    historyChart.dataset.range = statsRange
+
+    const plot = document.createElement("div")
+    plot.className = "chart-plot"
+
+    for (let value = step; value <= top; value += step) {
+        const line = document.createElement("div")
+        line.className = "gridline"
+        line.style.bottom = `${value / top * 100}%`
+        const label = document.createElement("span")
+        const minutes = value / MINUTE
+        label.textContent = minutes < 60 ? `${minutes}m` : `${(minutes / 60).toLocaleString("de-DE")}h`
+        line.append(label)
+        plot.append(line)
+    }
+
+    const bars = document.createElement("div")
+    bars.className = "bars"
+    const axis = document.createElement("div")
+    axis.className = "chart-axis"
+
+    const tooltip = document.createElement("div")
+    tooltip.className = "chart-tooltip"
+    tooltip.hidden = true
+
+    buckets.forEach((bucket, i) => {
+        const col = document.createElement("div")
+        col.className = "bar-col"
+        col.tabIndex = 0
+        const detail = `${formatDuration(bucket.focusMs)} · ${blocksLabel(bucket.blocks)}`
+        col.setAttribute("aria-label", `${bucket.title}: ${detail}`)
+        if (i === buckets.length - 1) col.classList.add("current")
+
+        const bar = document.createElement("div")
+        bar.className = "bar"
+        if (bucket.focusMs > 0) {
+            // Auch kurze Fokuszeit soll sichtbar bleiben
+            bar.style.height = `max(3px, ${bucket.focusMs / top * 100}%)`
+        }
+        col.append(bar)
+
+        // Tooltip nur direkt über dem Balken bzw. bei Tastatur-Fokus
+        const show = () => showTooltip(tooltip, col, bucket.title, detail)
+        const hide = () => tooltip.hidden = true
+        bar.addEventListener("pointerenter", show)
+        bar.addEventListener("pointerleave", (event) => {
+            // Auf Touch-Geräten bleibt der Tooltip nach dem Antippen stehen, bis woanders getippt wird
+            if (event.pointerType !== "touch") hide()
+        })
+        col.addEventListener("focus", () => { if (col.matches(":focus-visible")) show() })
+        col.addEventListener("blur", hide)
+        bars.append(col)
+
+        const label = document.createElement("span")
+        label.textContent = bucket.axis
+        axis.append(label)
+    })
+
+    plot.append(bars)
+    // Antippen neben einen Balken blendet den Tooltip aus
+    historyChart.onpointerdown = (event) => {
+        if (!event.target.classList.contains("bar")) tooltip.hidden = true
+    }
+    const children = [plot, axis, tooltip]
+    if (maxMs === 0) {
+        const empty = document.createElement("p")
+        empty.className = "chart-empty"
+        empty.textContent = "Noch keine Fokuszeit in diesem Zeitraum"
+        children.push(empty)
+    }
+    historyChart.replaceChildren(...children)
+}
+
+function showTooltip(tooltip, col, title, detail){
+    const heading = document.createElement("strong")
+    heading.textContent = title
+    tooltip.replaceChildren(heading, document.createTextNode(detail))
+    tooltip.hidden = false
+    // Mittig über dem Balken, aber nicht über den Rand des Diagramms hinaus
+    const chartRect = historyChart.getBoundingClientRect()
+    const colRect = col.getBoundingClientRect()
+    const half = tooltip.offsetWidth / 2
+    const center = colRect.left - chartRect.left + colRect.width / 2
+    tooltip.style.left = `${Math.min(Math.max(center, half), chartRect.width - half)}px`
 }
 
 // Tab war im Hintergrund oder über Nacht offen
@@ -400,13 +700,15 @@ function tick(){
 
 function completePhase({resumed = false} = {}){
     const finishedPhase = timeArray[phaseIndex]
+    // Bei geschlossenem Tab kann der Block schon gestern geendet haben
+    const finishedAt = endTime
     if (bellSoundOn && !resumed) playSound(bell)
     nextPhase()
     const newPhase = timeArray[phaseIndex]
 
     if (finishedPhase.type === 'work') {
         checkNewDay()
-        stats.blocks++
+        addToDay(dateKey(new Date(Math.min(finishedAt, Date.now()))), 0, 1)
         saveStats()
         updateStats()
     }
@@ -531,7 +833,7 @@ function resetState(){
     stopTimer()
     STATE_KEYS.forEach(key => localStorage.removeItem(key))
 
-    stats = {date: todayString(), focusMs: 0, blocks: 0}
+    stats = {date: dateKey(), focusMs: 0, blocks: 0}
     saveStats()
     phaseIndex = 0
     remainingTime = timeArray[phaseIndex].duration
